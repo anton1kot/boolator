@@ -18,18 +18,13 @@
 */
 
 int value(int* i, const char* exp, int last) {
-    if (*i >= (int)strlen(exp)) {
+    if (exp[*i] == '\0') {
         return last;
     }
 
     if (exp[*i] == ')') {
         (*i)++;
         return last;
-    }
-    if (exp[*i] == '(') {
-            (*i)++;
-            int val = value(i, exp, 0);
-            return value(i,exp,val);
     }
     // Ждём операнд
     if (last == 3) {
@@ -50,6 +45,11 @@ int value(int* i, const char* exp, int last) {
         }
         (*i)++;
         return value(i, exp, 3);
+    }
+    if (exp[*i] == '(') {
+            (*i)++;
+            int val = value(i, exp, 0);
+            return value(i,exp,val);
     }
     
     // Цифра
@@ -95,7 +95,8 @@ int value(int* i, const char* exp, int last) {
     if (exp[*i] == '!') {
         (*i)++;
         int val = value(i, exp, 3);
-        return !val;
+
+        return value(i,exp,!val);
     }
     
     // Оператор '*' (AND)
@@ -134,15 +135,15 @@ int value(int* i, const char* exp, int last) {
 }
 
 void bin(char * st, int bn, int blen){
-    int *bq = &bn;
-    int j = 0;
-    uint32_t *bp = bq;
-    *bp = *bp << (sizeof(*bp)*8-blen);
-    for(int i = 0;i<blen;i++){
-        st[j]=(*bp>>((sizeof(*bp)*8-1))) + '0';
-        j++;
-        *bp = *bp << 1;
+    if (blen == 0) {
+        st[0] = '\0';
+        return;
     }
+    unsigned v = (unsigned)bn;
+    for (int i = 0; i < blen; i++) {
+        st[i] = (v >> (blen - 1 - i)) & 1u ? '1' : '0';
+    }
+    st[blen] = '\0';
 }
 
 void podstan(char * exp, const char * str, const char * data, const char * vars){
@@ -156,13 +157,13 @@ void podstan(char * exp, const char * str, const char * data, const char * vars)
     }
 }
 
-void print_SDNF(const char *vars, const char **minterms, int minterm_count) {
+void print_SDNF(const char *vars, char **minterms, int minterm_count) {
     if (minterm_count == 0) {
-        printf("СДНФ не существует (функция тождественно равна 0)\n");
+        printf("SDNF: 0 (func is always FALSE)\n");
         return;
     }
     
-    printf("СДНФ: ");
+    printf("SKNF: ");
     for (int i = 0; i < minterm_count; i++) {
         if (i > 0) printf("+");
         printf("(");
@@ -181,13 +182,13 @@ void print_SDNF(const char *vars, const char **minterms, int minterm_count) {
     printf("\n");
 }
 
-void print_SKNF(const char *vars, const char **maxterms, int maxterm_count) {
+void print_SKNF(const char *vars, char **maxterms, int maxterm_count) {
     if (maxterm_count == 0) {
-        printf("СКНФ не существует (функция тождественно равна 1)\n");
+        printf("SKNF: 0 (func is always TRUE)\n");
         return;
     }
     
-    printf("СКНФ: ");
+    printf("SKNF: ");
     for (int i = 0; i < maxterm_count; i++) {
         if (i > 0) printf("*");
         printf("(");
@@ -206,62 +207,33 @@ void print_SKNF(const char *vars, const char **maxterms, int maxterm_count) {
     printf("\n");
 }
 
-// Проверяет, влияет ли переменная с индексом var_idx на результат функции
-// Возвращает 1 если влияет, 0 если переменная фиктивная (не влияет)
-int is_var_dummy(int var_idx, const char *str, const char *vars, int num_vars) {
-    int num_rows = pow(2, num_vars);
-    char *data = calloc(num_vars + 1, 1);
-    char *exp = calloc(strlen(str) + 1, 1);
+int is_var_dummy(int var_idx, const int *fval, int num_vars) {
+    int mask = 1 << (num_vars - 1 - var_idx); 
+    int num_rows = 1 << num_vars;
     
     for (int i = 0; i < num_rows; i++) {
-        bin(data, i, num_vars);
-        
-        // Сохраняем оригинальное значение переменной
-        char original_val = data[var_idx];
-        
-        // Вычисляем с переменной = '0'
-        data[var_idx] = '0';
-        podstan(exp, str, data, vars);
-        int start = 0;
-        int result0 = value(&start, exp, 0);
-        
-        // Вычисляем с переменной = '1'
-        data[var_idx] = '1';
-        podstan(exp, str, data, vars);
-        start = 0;
-        int result1 = value(&start, exp, 0);
-        
-        // Восстанавливаем значение
-        data[var_idx] = original_val;
-        
-        // Если результаты разные хотя бы для одного набора — переменная влияет
-        if (result0 != result1) {
-            free(data);
-            free(exp);
-            return 0; // не фиктивная
+        if (fval[i] != fval[i ^ mask]) {
+            return 0;
         }
     }
-    
-    free(data);
-    free(exp);
-    return 1; // фиктивная
+    return 1;
 }
 
-void print_dummy_vars(const char *vars, const char *str, int num_vars) {
+void print_dummy_vars(const char *vars, const int *fval, int num_vars) {
     int dummy_count = 0;
     char *dummy_vars = calloc(num_vars + 1, 1);
     
     for (int i = 0; i < num_vars; i++) {
-        if (is_var_dummy(i, str, vars, num_vars)) {
+        if (is_var_dummy(i, fval, num_vars)) {
             dummy_vars[dummy_count] = vars[i];
             dummy_count++;
         }
     }
     
     if (dummy_count == 0) {
-        printf("Фиктивных переменных нет\n");
+        printf("No dummy vars\n");
     } else {
-        printf("Фиктивные переменные: ");
+        printf("Dummy vars: ");
         for (int i = 0; i < dummy_count; i++) {
             if (i > 0) printf(", ");
             printf("%c", dummy_vars[i]);
@@ -272,20 +244,20 @@ void print_dummy_vars(const char *vars, const char *str, int num_vars) {
     free(dummy_vars);
 }
 
-int main(){
+int main(int argc, char **argv){
     int j = 0;
     char *str = calloc(201, 1);
     if (!str) {
         return 1;
     }
 
-    printf("Enter filename: ");
-    if (scanf("%199s", str) != 1) {
+    if (argc < 2) {
+        printf("Usage: %s <file with formula>\n", argv[0]);
         free(str);
         return 1;
     }
 
-    FILE *file = fopen(str, "r");
+    FILE *file = fopen(argv[1], "r");
     if (!file) {
         perror("fopen");
         free(str);
@@ -304,8 +276,10 @@ int main(){
     printf("\n%s\n", str);
     
     printf("\n%s\n",str);
-    char *vars = calloc(strlen(str) + 1, 1);
-    for(int i = 0; i<strlen(str);i++){
+    
+    int str_len = (int)strlen(str);
+    char *vars = calloc(str_len + 1, 1);
+    for(int i = 0; i<str_len;i++){
         char c = str[i];
         if(isalpha(c)){
             char low = tolower(c);
@@ -313,16 +287,18 @@ int main(){
                 vars[j]=low;
                 j++;
 
-            };
+            }
         }
     }
    
-    char *data = calloc(strlen(str)+1,1);
-    char * exp = calloc(strlen(str)+1,1);
+    char *data = calloc(str_len+1,1);
+    char * exp = calloc(str_len+1,1);
     
     int num_vars = strlen(vars);
     int num_rows = pow(2, num_vars);
     
+    int *fval = calloc(num_rows, sizeof(int));
+
     // Массивы для хранения minterms и maxterms
     char **minterms = calloc(num_rows, sizeof(char*));
     char **maxterms = calloc(num_rows, sizeof(char*));
@@ -334,6 +310,7 @@ int main(){
         podstan(exp, str, data, vars);
         int start = 0;
         int result = value(&start,exp,0);
+        fval[i] = result;
         printf("%s %i\n", data, result);
         
         if (result) {
@@ -348,13 +325,13 @@ int main(){
     }
     
     // Печать СДНФ и СКНФ
-    printf("\n--- СДНФ и СКНФ ---\n");
+    printf("\n--- SDNF & SKNF ---\n");
     print_SDNF(vars, minterms, minterm_count);
     print_SKNF(vars, maxterms, maxterm_count);
     
     // Печать фиктивных переменных
-    printf("\n--- Фиктивные переменные ---\n");
-    print_dummy_vars(vars, str, num_vars);
+    printf("\n--- Dummy vars ---\n");
+    print_dummy_vars(vars, fval, num_vars);
     
     // Освобождаем память
     for (int i = 0; i < minterm_count; i++) free(minterms[i]);
@@ -367,5 +344,6 @@ int main(){
     free(vars);
     free(data);
     free(exp);
+    free(fval);
     return 0;
 }
