@@ -163,7 +163,7 @@ void print_SDNF(const char *vars, char **minterms, int minterm_count) {
         return;
     }
     
-    printf("SKNF: ");
+    printf("SDNF: ");
     for (int i = 0; i < minterm_count; i++) {
         if (i > 0) printf("+");
         printf("(");
@@ -184,7 +184,7 @@ void print_SDNF(const char *vars, char **minterms, int minterm_count) {
 
 void print_SKNF(const char *vars, char **maxterms, int maxterm_count) {
     if (maxterm_count == 0) {
-        printf("SKNF: 0 (func is always TRUE)\n");
+        printf("SKNF: 1 (func is always TRUE)\n");
         return;
     }
     
